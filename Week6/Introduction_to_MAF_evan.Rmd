@@ -1,0 +1,170 @@
+---
+Evan Sauer
+title: "Introduction to MAF"
+author: Erika Li, Jeanne Revilla, Mahija Mogalipuvvu, adapted from Nicole Black, Wade Boohar
+date: 07/17/22
+updated: 9/29/2025
+---
+
+***Deliverables***
+- upload this R Notebook to your GitHub and submit the link to your Repo on Brightspace
+- include ALL graphs or figures created in this assignment in a folder with your R notebook with descriptive file names.
+
+We encourage you to work with a partner. Therefore, it is okay if your answers are the same as your partner’s as long as everyone understands it and could explain it in their own words if asked. Each person must individually push their code to Github. *At the top of your R Notebook, write the name of you and your partner(s) as a comment.*
+
+***Complete the following coding activity and answer any following questions as comments in your R Notebook***
+
+In this assignment, you will need to use your skills learned in class to demonstrate your understanding of categorical variables and R data structures.
+
+*Pre-Assignment*
+Load all necessary packages, read in the clinical data.csv file you have in your analysis_data folder, and instantiate the MAF_object.
+```{r}
+knitr::opts_knit$set(root.dir = normalizePath("~/490_cluster/analysis_data")) 
+
+library(maftools)
+library(TCGAbiolinks)
+library(ggplot2)
+
+clinical <- read.csv("~/490_cluster/analysis_data/TCGA-BRCA/Clinical/Clinical_Supplement.csv")
+
+maf_query <- GDCquery(
+  project = 'TCGA-BRCA',
+  data.category = "Simple Nucleotide Variation",
+  access = "open", 
+  data.type = "Masked Somatic Mutation",
+  workflow.type = "Aliquot Ensemble Somatic Variant Merging and Masking"
+  )
+
+GDCdownload(maf_query)
+
+maf <- GDCprepare(maf_query)
+
+maf_object <- read.maf(maf = maf,
+                       clinicalData = clinical, 
+                       isTCGA = TRUE)
+```
+
+It's useful to save your MAF_object, so that you don't have to go through the trouble of querying and preparing it everytime. The saveRDS function allows us to save an R object, allowing us to access it directly from our files. 
+```{r}
+
+```
+
+When you reopen a new R session and want to access your MAF_object, you can use the readRDS function to load the object back into a new variable.
+```{r}
+
+```
+
+*1*
+Choose a clinical variable (or any variable from clin_rad or clin_drug) to separate your populations into two different groups and rewrite the column or create a new column with that variable as a factor. ***Do not use age or vital_status as your clinical variable.*** Hint: if your variable is continuous, you will need to determine your own cutoffs for the different levels of the factor. If your variable is categorical and has more than two possible values, choose the two that are the most common.
+```{r}
+
+clinic$tumor_status <- factor(tumor_status$gender,
+                          levels = c("M", "F"))
+str(clinic$tumor_status)
+table(clinic$tumor_status)
+```
+
+
+*2*
+Create a co-oncoplot with the top 10-20 (you choose) most mutated genes for the two groups. Pick one that has a large discrepancy in % mutated or type of mutations between the groups and research it. 
+Research it. What is the gene used for? Can you think of any reason for the discrepancy?
+
+There’s a big difference in the percentage of TTN mutations between pre- and post-menopausal patients. The TTN gene makes titin, the largest protein in the human body. This difference in mutation rates could be linked to age-related changes in muscles and tissues, since menopause causes major hormonal shifts that may affect tissue stress and lead to more mutations over time.
+```{r}
+pre_mask <- ifelse(maf_object@clinical.data$menopause_status == "Pre (<6 months since LMP AND no prior bilateral ovariectomy AND not on estrogen replacement)", T, F)
+pre_patient_barcodes <- maf_object@clinical.data$Tumor_Sample_Barcode[pre_mask]
+pre_maf <- subsetMaf(maf = maf_object,
+                        tsb = pre_patient_barcodes)
+
+post_mask <- ifelse(maf_object@clinical.data$menopause_status == "Post (prior bilateral ovariectomy OR >12 mo since LMP with no prior hysterectomy)", T, F)
+post_patient_barcodes <- maf_object@clinical.data$Tumor_Sample_Barcode[post_mask]
+post_maf <- subsetMaf(maf = maf_object,
+                      tsb = post_patient_barcodes)
+```
+```{r}
+oncoplot(maf = maf_object,
+         top = 10,
+         clinicalFeatures = "menopause_status",
+         borderCol = NA)
+
+coOncoplot(m1 = pre_maf, 
+           m2 = post_maf, 
+           m1Name = "Pre Menopause", 
+           m2Name = "Post Menopause", 
+           borderCol = NA)
+```
+
+
+
+*3*
+Create a contingency table with your variable and chosen gene. Run a Fisher’s Exact Test between presence of mutations for that gene and your clinical variable. Create and save a mosaic plot. 
+Interpret the output of the Fisher’s Exact Test in terms of the odds ratio and p-value.
+
+The p-value is very low showing there’s strong evidence that TTN mutation frequency is associated with menopausal status or possibly due to age-related or hormonal influences.
+
+```{r}
+maf_object@clinical.data$menopause_status <- factor(maf_object@clinical.data$menopause_status)
+
+gene_mask <- ifelse(maf_object@data$Hugo_Symbol == "TTN", T, F)
+maf_object_mask <- maf_object@data[gene_mask,]$Tumor_Sample_Barcode
+
+maf_object_mask2 <- levels(factor(maf_object_mask))
+mutations <- match(maf_object@clinical.data$Tumor_Sample_Barcode, maf_object_mask2)
+
+maf_object@clinical.data$gene_mutated <- ifelse(!is.na(mutations), 'mutated', 'not mutated')
+
+maf_object@clinical.data$menopause_status_renamed <- ifelse(maf_object@clinical.data$menopause_status == "Pre (<6 months since LMP AND no prior bilateral ovariectomy AND not on estrogen replacement)", 'Pre', ifelse(maf_object@clinical.data$menopause_status == "Post (prior bilateral ovariectomy OR >12 mo since LMP with no prior hysterectomy)", 'Post', NA))
+
+contig <- table(maf_object@clinical.data$gene_mutated, maf_object@clinical.data$menopause_status_renamed)
+contig
+
+mosaicplot(contig)
+
+fisher_test <- fisher.test(contig)
+fisher_test
+fisher_test$p.value
+```
+
+```{r}
+maf_object@data
+```
+
+
+
+*4*
+Subset your maf_object based on your chosen clinical variable and create a co-lollipop plot of your chosen gene divided between the two different clinical variable possibilities. Include descriptive names on your plot.
+Do you notice any difference in terms of mutations (e.g. sites, types, number) between the two populations?
+
+For both pre- and post-menopausal patients, most TTN mutations are missense mutations.
+```{r}
+lollipopPlot2(m1 = pre_maf, 
+              m2 = post_maf, 
+              m1_name = "Pre",
+              m2_name = "Post",
+              gene = 'TTN')
+```
+
+
+*5*
+Create your Overall_Survival_Status column and create a mafSurvival KM plot based on mutations in your chosen gene.
+Does there seem to be a difference? Hypothesize why or not based on the other analysis you did with the gene above.
+
+The Kaplan–Meier plot shows that patients with TTN mutations tend to have slightly lower survival compared to those without TTN mutations. This suggests that TTN mutations may be linked to worse outcomes. Since TTN mutations were more common in post-menopausal patients, this difference could be related to age or the buildup of mutations over time, rather than TTN itself directly affecting survival.
+```{r}
+
+
+maf_object@clinical.data$survival_time <- 
+  ifelse(maf_object@clinical.data$vital_status == "Dead",
+  maf_object@clinical.data$death_days_to,
+  maf_object@clinical.data$last_contact_days_to)
+
+maf_object@clinical.data$death_event <- maf_object@clinical.data$vital_status == "Dead"
+
+mafSurvival(
+  maf = maf_object,
+  genes = "TTN",
+  time = "survival_time",
+  Status = "death_event",
+  isTCGA = TRUE
+)
+```
